@@ -17,17 +17,7 @@ diag_password: 'Att@ckTCP25'
 telnet_user: victim
 telnet_password: 'VictimPass2025'
 
-# --- Custom, non-default values (deliberately different from the SEED
-#     Labs handout so answers can't be copy/pasted from the PDF) --------
-telnet_port: 2323
-radio_stream_port: 9091
-# Kept deliberately SMALL: the SEED Labs PDF itself warns that Scapy's
-# packet rate is much lower than netwox's, so with this sandbox being
-# Scapy-only, a large (realistic) backlog would never fill in reasonable
-# time. 8 is still a custom, non-default value students must read via
-# sysctl - it is NOT the point of the exercise to guess a huge number.
-syn_backlog: 8
-
-# --- Flags ----------------------------------------------------------------
-hijack_proof_token: "TCPHIJACK-9f41"
-final_flag_token: "SEED-TCPLAB-FINAL-7e2b9c"
+# telnet_port, radio_stream_port and syn_backlog are NOT defined here any
+# more: they are APG variables (variables.yml), generated once per sandbox
+# and injected as top-level Ansible vars. Defining them again in this file
+# would shadow the random per-sandbox value with a fixed one.

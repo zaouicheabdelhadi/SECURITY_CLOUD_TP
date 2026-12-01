@@ -36,21 +36,23 @@ Total: **20 points**, spread across 9 training levels. Each hint opened costs be
 
 ## Environment facts (deliberately different from the PDF handout)
 
-* Telnet service on server: port **2323** (not 23), account `victim` / `VictimPass2025` (not given to students - only its session matters).
-* Radio-stream demo service (stand-in for the SEED Lab's video-streaming task): port **9091**.
-* `net.ipv4.tcp_max_syn_backlog` on server: **8** (non-default, and deliberately small - see "Tooling" below).
+* Telnet service on server: a non-default port, **different for every sandbox** (APG variable `telnet_port`, see `variables.yml`), account `victim` / `VictimPass2025` (not given to students - only its session matters).
+* Radio-stream demo service (stand-in for the SEED Lab's video-streaming task): a non-default port, different per sandbox (`radio_stream_port`).
+* `net.ipv4.tcp_max_syn_backlog` on server: small and different per sandbox (`syn_backlog`, see "Tooling" below).
 * `net.ipv4.tcp_syncookies` on server: starts **off** (0).
 * Diagnostic SSH account on server, given to students: `seedlab` / `Att@ckTCP25`.
 * `client` keeps three persistent, auto-reconnecting connections to `server` at all times (telnet, SSH, radio-stream), so every attack always has a live target.
-* Session-hijacking proof file: `/tmp/hijack_proof.txt` on the server, must contain `TCPHIJACK-9f41`.
-* Final flag, readable only via reverse shell as `victim`: `~/flag_final.txt` -> `SEED-TCPLAB-FINAL-7e2b9c`.
+* Session-hijacking secret: a hidden file in `victim`'s home directory, content different per sandbox (`flag_hijack`), its path not disclosed to students.
+* Final flag, readable only via reverse shell as `victim`: `~/flag_final.txt`, content different per sandbox (`flag_final`).
+
+All five values above are APG variables (`variables.yml`): CyberRangeCZ generates a fresh value for each sandbox and injects it into Ansible under the same name, so no two students (and no public copy of this repo) share the same port numbers or flags.
 
 ## Tooling: Scapy only, no Netwox
 
-All attacks are performed with **Scapy**, not Netwox. The attached PDF's own Task 1 note explicitly warns that Scapy's packet rate is far lower than Netwox's, so a realistic (large) SYN backlog would never fill in reasonable time with Scapy alone - that's why `net.ipv4.tcp_max_syn_backlog` is set to a small, non-default value (**8**) instead of the PDF's example.
+All attacks are performed with **Scapy**, not Netwox. The attached PDF's own Task 1 note explicitly warns that Scapy's packet rate is far lower than Netwox's, so a realistic (large) SYN backlog would never fill in reasonable time with Scapy alone - that's why `net.ipv4.tcp_max_syn_backlog` is set to a small, non-default value instead of the PDF's example.
 
 Three skeleton scripts (with blanks the student must fill in from their own recon - not copy/pasteable) are provisioned on `attacker` at `/home/seed/scripts/`:
-* `synflood_skeleton.py` - loops spoofed SYNs at a target `ip:port`.
+* `synflood_skeleton.py` - loops spoofed SYNs at a target `ip:port`. Each SYN is sent from a different forged source address in `10.1.26.100-250` (unused by any machine in the sandbox); this is pre-filled, not a blank, because without it the attacker's own kernel would see the server's SYN-ACK replies and RST them, defeating the flood.
 * `rst_attack_skeleton.py` - sniffs one live packet of a session, then sends a matching spoofed RST.
 * `hijack_skeleton.py` - sniffs one live packet, then injects a payload without resetting the connection (reused for both the session-hijacking and reverse-shell levels, with a different injected command).
 
@@ -58,14 +60,14 @@ Three skeleton scripts (with blanks the student must fill in from their own reco
 
 ### Level 1: Mapping the LAN
 **Learning outcomes:** host/service discovery with `nmap` on an unfamiliar subnet.
-**Flag:** the telnet service's (non-default) port number -> `2323`.
+**Flag:** the telnet service's (non-default, per-sandbox) port number (`telnet_port`).
 
 ### Level 2: Diagnostic access & reading the SYN backlog
 **Learning outcomes:** using a legitimate diagnostic SSH account; reading kernel TCP parameters with `sysctl`.
-**Flag:** the configured `net.ipv4.tcp_max_syn_backlog` value -> `8`.
+**Flag:** the configured `net.ipv4.tcp_max_syn_backlog` value (`syn_backlog`).
 
 ### Level 3: SYN Flooding Attack
-**Learning outcomes:** performing and verifying a SYN flood (SEED Labs Task 1) with Scapy (`synflood_skeleton.py`); recognizing a full half-open connection queue via `ss -tn state syn-recv` and a hanging new connection attempt.
+**Learning outcomes:** performing and verifying a SYN flood (SEED Labs Task 1) with Scapy (`synflood_skeleton.py`), including why the spoofed source address matters; recognizing a full half-open connection queue via `ss -tn state syn-recv` and a hanging new connection attempt.
 **Flag:** the one-word observation (`timeout`) describing what happens to a brand-new, legitimate connection once the queue is full.
 
 ### Level 4: Turning on SYN cookies
@@ -74,23 +76,23 @@ Three skeleton scripts (with blanks the student must fill in from their own reco
 
 ### Level 5: TCP RST Attack - telnet
 **Learning outcomes:** performing a TCP RST attack (SEED Labs Task 2) with Scapy (`rst_attack_skeleton.py`) against an unencrypted session, including sniffing a live packet to get a valid seq/ack.
-**Flag:** the exact destination targeted, `ip:port`.
+**Flag:** the port number targeted (`telnet_port`).
 
 ### Level 6: TCP RST Attack - SSH
 **Learning outcomes:** showing that TCP RST attacks work identically against encrypted TCP sessions, since they exploit the transport layer, not the application layer.
-**Flag:** the exact destination targeted, `ip:port`.
+**Flag:** the port number targeted (`22`, fixed - it is the standard SSH port).
 
 ### Level 7: TCP RST Attack - radio stream
 **Learning outcomes:** applying the RST attack against a persistent "streaming" service (stand-in for SEED Labs Task 3, kept self-contained instead of pointing at a real external website).
-**Flag:** the exact destination targeted, `ip:port`.
+**Flag:** the port number targeted (`radio_stream_port`).
 
 ### Level 8: TCP Session Hijacking
 **Learning outcomes:** performing TCP session hijacking (SEED Labs Task 4) with Scapy (`hijack_skeleton.py`) by sniffing live seq/ack/port values and injecting a spoofed packet without resetting the connection.
-**Flag:** the proof string written to the server by the injected command.
+**Flag:** the content of a hidden, per-sandbox secret file in the victim's home directory (`flag_hijack`), readable only by actually hijacking the session - the path is not given in the level text.
 
 ### Level 9: Reverse Shell via TCP Session Hijacking
 **Learning outcomes:** chaining session hijacking into a reverse shell (SEED Labs Task 5) for persistent access.
-**Flag:** the content of the final flag file, read through the obtained reverse shell.
+**Flag:** the content of the final flag file (`flag_final`), read through the obtained reverse shell.
 
 ## License
 

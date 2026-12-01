@@ -128,11 +128,32 @@
 
 # ---------------------------------------------------------------------
 # Flags / evidence files
+#
+# Both flags are APG variables (variables.yml): a different value per
+# sandbox, so the flag can't be copied from another student's run or from
+# a public copy of this repo. Neither value is written anywhere in
+# training.json - they only exist on the server, inside files the
+# "victim" account owns.
 # ---------------------------------------------------------------------
 - name: Pre-create empty hijack-proof placeholder (so `ls` shows nothing yet)
   file:
     path: /tmp/hijack_proof.txt
     state: absent
+
+# Level 9 target: the student must hijack the live telnet session (running
+# as "victim") to read this file - it is NOT world-readable and its path
+# is deliberately not spelled out in the level text, only that it is a
+# hidden ("dot") file in the victim account's home directory. The student
+# discovers it the same way they'd discover anything else after gaining a
+# foothold: by injecting a command that lists the home directory first.
+- name: Drop the hidden per-sandbox hijack secret (level 9)
+  copy:
+    dest: "/home/{{ telnet_user }}/.hijack_secret"
+    owner: "{{ telnet_user }}"
+    group: "{{ telnet_user }}"
+    mode: '0600'
+    content: "{{ flag_hijack }}\n"
+  no_log: true
 
 - name: Drop the final flag, readable only after a successful reverse shell
   copy:
@@ -140,4 +161,5 @@
     owner: "{{ telnet_user }}"
     group: "{{ telnet_user }}"
     mode: '0640'
-    content: "{{ final_flag_token }}\n"
+    content: "{{ flag_final }}\n"
+  no_log: true

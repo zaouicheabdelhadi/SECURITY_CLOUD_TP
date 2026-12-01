@@ -4,8 +4,10 @@ aliases:
 routings: []
 
 server_ip: 10.1.26.9
-telnet_port: 2323
-radio_stream_port: 9091
+
+# telnet_port and radio_stream_port are NOT defined here: they are APG
+# variables (variables.yml), generated once per sandbox and injected as
+# top-level Ansible vars that this role's templates read directly.
 
 telnet_user: victim
 telnet_password: 'VictimPass2025'
