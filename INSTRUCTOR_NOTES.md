@@ -105,36 +105,63 @@ any kind is required to deploy this repository as-is.
   involved anywhere.
 
 * **TCP RST attack and session hijacking** (`rst_attack_skeleton.py`,
-  `hijack_skeleton.py`): these genuinely need to forge a packet whose
-  source is the real address of `client` or `server` (impersonating
-  whichever one the attack targets) - there's no way to avoid that and
-  still perform the attack. Since that source address is always one of
-  the two hosts that already own it legitimately, the fix is to actually
-  send the packet from there: `roles/client/` and `roles/server/` now
-  both deploy `pkt_injector.py` (a tiny UDP-triggered raw-socket relay,
-  run as `pkt-injector.service`) that accepts a fully-built raw packet
-  from `attacker` over an ordinary (unspoofed) UDP control channel and
-  re-sends it from its own machine, where that source address is real.
-  The skeleton scripts' new `inject()` helper does this automatically,
-  picking the right host straight from the packet's own forged source
-  field - the student still sniffs the live connection and builds the
-  entire packet (seq/ack/ports/flags/payload) themselves; only the very
-  last `send()` call is relayed instead of being local. `pkt_injector.py`
-  only acts on datagrams whose sender matches `attacker`'s real IP
-  (`attacker_ip`, hardcoded like the rest of this topology's addresses),
-  so it isn't an open relay - though, like the `seedlab` diagnostic
-  account's `sudo` access for level 9, a student logged directly into
-  `client`/`server` could in principle craft their own UDP datagram to
-  this port and skip the actual attack; this is accepted for the same
-  reason as that earlier limitation.
+  `hijack_skeleton.py`): two separate problems, both solved the same way.
 
-Still worth testing before assigning: confirm `pkt-injector.service` is
+  First, these attacks need to sniff one live packet of the
+  client<->server connection before forging anything - and this sandbox
+  never delivers a copy of that traffic to `attacker` at all (no port
+  mirroring/SPAN is configured on it, and none can be, without
+  OpenStack/Neutron access this project doesn't assume you have). No
+  choice of interface on `attacker` fixes that - the traffic genuinely
+  never arrives there. It does arrive, perfectly normally, on `client`
+  and `server` themselves (a host always sees its own traffic).
+
+  Second, once a packet is forged, it still needs to be sent with a
+  source address that's really `client`'s or `server`'s (impersonating
+  whichever one the attack targets) - and this sandbox's network drops
+  any packet whose source doesn't match the sending host's own real
+  address, so `attacker` can't send it either.
+
+  Both are solved by the same daemon: `roles/client/` and `roles/server/`
+  now deploy `pkt_relay.py` (run as `pkt-relay.service`), which does two
+  things for `attacker` over an ordinary (unspoofed) UDP control channel
+  on port 7879:
+  - `SNIFF:<port>` - sniffs one local packet matching that TCP port and
+    sends its raw bytes back. The skeleton scripts' `remote_sniff()`
+    helper always asks the **server** (hardcoded `SERVER_IP`, like the
+    rest of this topology's addresses) - sufficient because every
+    attacked connection in this lab terminates on the server, so it sees
+    all of them fully.
+  - any other datagram - treated as a fully-built raw packet to send
+    from here. The skeleton scripts' `inject()` helper picks the right
+    host automatically, straight from the packet's own forged source
+    field.
+
+  The student still does all the real attack work themselves (choosing
+  the target, sniffing the live connection, computing seq/ack, building
+  the packet); only the sniff and the final send are relayed instead of
+  local. `pkt_relay.py` only acts on datagrams whose sender matches
+  `attacker`'s real IP (`attacker_ip`, hardcoded like the rest of this
+  topology's addresses), so it isn't an open relay - though, like the
+  `seedlab` diagnostic account's `sudo` access for level 9, a student
+  logged directly into `client`/`server` could in principle craft their
+  own UDP datagram to this port and skip the actual attack; this is
+  accepted for the same reason as that earlier limitation.
+
+  One consequence worth flagging in the level text (already done): any
+  instruction telling the student to verify an attack with `tcpdump` on
+  `attacker` is wrong for the same reason sniffing is relayed - attacker
+  never sees that traffic either. Verification now happens via SSH on
+  the server, using the `seedlab` diagnostic account.
+
+Still worth testing before assigning: confirm `pkt-relay.service` is
 running on both `client` and `server` after provisioning (`systemctl
-status pkt-injector`), and that a RST/hijack packet from `attacker`
-actually arrives at its target (`tcpdump` on the victim host during the
-attack) - a typo'd `attacker_ip` in either role's `vars/main.yml`, or a
-firewall blocking UDP/7879 between `attacker` and `client`/`server`, would
-silently make `inject()` a no-op.
+status pkt-relay`), and that a full round trip works end to end
+(`remote_sniff()` returns a packet, not a timeout; an injected RST/command
+actually arrives at its target) - a typo'd `attacker_ip`/`my_ip` in either
+role's `vars/main.yml`, or a firewall blocking UDP/7879 between
+`attacker` and `client`/`server`, would silently make either step a
+no-op.
 
 ## 3. tcpdump / Scapy sniffing captured nothing
 

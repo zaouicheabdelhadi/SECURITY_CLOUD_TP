@@ -1,0 +1,12 @@
+[Unit]
+Description=Lab packet relay (sniff-on-behalf-of and send-on-behalf-of attacker; see script header)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/pkt_relay.py
+Restart=always
+User=root
+
+[Install]
+WantedBy=multi-user.target

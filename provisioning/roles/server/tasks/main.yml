@@ -18,23 +18,35 @@
     groups: sudo
     append: yes
 
-- name: Deploy local packet injector
+- name: Install scapy (needed by the local packet relay)
+  apt:
+    name: python3-scapy
+    update_cache: yes
+
+# --- Local packet relay (anti-spoofing + no-mirroring workaround) ------
+# See the script's own header for why this exists: this sandbox's network
+# drops any packet whose source doesn't match the sending machine's own
+# real IP, and attacker never receives a copy of client<->server traffic
+# (no port mirroring configured for this sandbox) - so both the sniffing
+# and the final send for the RST attack / session-hijacking tasks happen
+# here instead, on attacker's behalf, over a normal UDP control channel.
+- name: Deploy local packet relay
   template:
-    src: pkt_injector.py.j2
-    dest: /usr/local/bin/pkt_injector.py
+    src: pkt_relay.py.j2
+    dest: /usr/local/bin/pkt_relay.py
     owner: root
     mode: '0755'
 
-- name: Deploy packet injector systemd unit
+- name: Deploy packet relay systemd unit
   copy:
-    src: pkt-injector.service
-    dest: /etc/systemd/system/pkt-injector.service
+    src: pkt-relay.service
+    dest: /etc/systemd/system/pkt-relay.service
     owner: root
     mode: '0644'
 
-- name: Enable and start the packet injector
+- name: Enable and start the packet relay
   systemd:
-    name: pkt-injector
+    name: pkt-relay
     enabled: yes
     state: started
     daemon_reload: yes

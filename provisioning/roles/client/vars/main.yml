@@ -5,10 +5,12 @@ routings: []
 
 server_ip: 10.1.26.9
 
-# Used only by pkt_injector.py (the local send-on-my-own-behalf relay that
-# works around this sandbox's anti-spoofing network filter) to decide
-# whose requests to act on.
+# Used only by pkt_relay.py (the local sniff/send-on-my-own-behalf relay
+# that works around this sandbox's anti-spoofing filter and the lack of
+# port mirroring to attacker) to decide whose requests to act on, and
+# which of this machine's own interfaces to use.
 attacker_ip: 10.1.26.23
+my_ip: 10.1.26.4
 
 # telnet_port and radio_stream_port are NOT defined here: they are APG
 # variables (variables.yml), generated once per sandbox and injected as

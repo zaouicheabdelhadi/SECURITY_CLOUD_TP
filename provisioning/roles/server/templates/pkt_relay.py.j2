@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""
+Local packet relay (lab plumbing, not part of the student-facing attack).
+
+This sandbox's virtual network has two independent limits that aren't
+controllable from any file in this scenario (no OpenStack/Neutron access
+available): a VM can't send a packet whose source isn't its own real
+address (anti-spoofing), and `attacker` never receives a copy of traffic
+that isn't addressed to it (no port mirroring configured for this
+sandbox) - so it can't sniff the client<->server connection directly
+either, even with the right interface.
+
+Both limits disappear if the work happens on a host that's actually a
+real party to the traffic. This machine (one of `client`/`server`) always
+sees its own two-way traffic perfectly normally - no filter applies to a
+host's own packets. So this daemon does two things for `attacker`, over
+an ordinary (unspoofed) UDP control channel:
+
+  SNIFF:<port>  -> sniff one local packet matching that TCP port and send
+                    its raw bytes back - this is what replaces attacker
+                    sniffing the connection directly.
+  <raw bytes>   -> send a packet attacker already built, from here, where
+                    its (spoofed) source address is actually real.
+
+The student still does all of the real attack work on `attacker`
+(choosing the target, computing seq/ack, building/injecting packets);
+this only relays the two steps the network would otherwise silently
+drop.
+"""
+import socket
+from scapy.all import sniff, raw, get_if_list, get_if_addr
+
+LISTEN_PORT = 7879
+ALLOWED_SENDERS = {"{{ attacker_ip }}"}
+MY_IP = "{{ my_ip }}"
+
+def my_iface():
+    for i in get_if_list():
+        try:
+            if get_if_addr(i) == MY_IP:
+                return i
+        except Exception:
+            pass
+    return None  # let Scapy fall back to its default if this ever fails
+
+IFACE = my_iface()
+
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.bind(("0.0.0.0", LISTEN_PORT))
+
+raw_sock = socket.socket(socket.AF_INET, socket.SOCK_RAW, socket.IPPROTO_RAW)
+raw_sock.setsockopt(socket.IPPROTO_IP, socket.IP_HDRINCL, 1)
+
+print(f"pkt_relay listening on UDP {LISTEN_PORT} (iface {IFACE}), serving {ALLOWED_SENDERS}")
+while True:
+    data, (src_ip, src_port) = sock.recvfrom(65535)
+    if src_ip not in ALLOWED_SENDERS:
+        continue
+    try:
+        if data.startswith(b"SNIFF:"):
+            port = int(data[len(b"SNIFF:"):])
+            got = sniff(iface=IFACE, filter=f"tcp and port {port}", count=1, timeout=30)
+            if got:
+                sock.sendto(raw(got[0]), (src_ip, src_port))
+            else:
+                sock.sendto(b"TIMEOUT", (src_ip, src_port))
+        else:
+            dst_ip = socket.inet_ntoa(data[16:20])  # dest field of the IPv4 header
+            raw_sock.sendto(data, (dst_ip, 0))
+    except Exception as e:
+        print(f"relay error: {e}")

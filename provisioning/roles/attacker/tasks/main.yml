@@ -101,13 +101,17 @@
       Start interactive Scapy:   sudo scapy
       Run a script:              sudo python3 /home/seed/scripts/<name>.py
 
-      Sniff live traffic (stop with count or Ctrl+C):
-        sniff(filter="tcp and host <ip>", count=20)
-      (no iface= needed - Scapy picks your one real interface by itself.
-       If you ever want its name, e.g. for tcpdump: ip -brief link)
+      Sniffing the client<->server connection from here does NOT work:
+      this sandbox never delivers a copy of that traffic to attacker (no
+      port mirroring configured), no matter which of attacker's own
+      interfaces you listen on - tcpdump here would wait forever too.
+      rst_attack_skeleton.py and hijack_skeleton.py already use
+      remote_sniff(port) instead, which asks the SERVER to sniff locally
+      (it sees its own traffic perfectly normally) and sends the packet
+      back to us - reuse that helper rather than calling sniff() here.
 
       Read one captured packet's seq/ack/source port:
-        pkt = sniff(filter="tcp and port <port>", count=1)[0]
+        pkt = remote_sniff(<port>)
         pkt[TCP].seq, pkt[TCP].ack, pkt[TCP].sport
 
       Build a single spoofed TCP packet:
