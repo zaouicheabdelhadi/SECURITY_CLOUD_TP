@@ -10,6 +10,11 @@ routings: []
 diag_user: seedlab
 diag_password: 'Att@ckTCP25'
 
+# Used only by pkt_injector.py (the local send-on-my-own-behalf relay that
+# works around this sandbox's anti-spoofing network filter) to decide
+# whose requests to act on.
+attacker_ip: 10.1.26.23
+
 # Telnet victim account: this is the account the "client" machine keeps a
 # permanent telnet session open with. Its credentials are NOT given to
 # students - it only matters because its session is what gets RST'd /

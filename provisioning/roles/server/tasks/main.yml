@@ -18,6 +18,27 @@
     groups: sudo
     append: yes
 
+- name: Deploy local packet injector
+  template:
+    src: pkt_injector.py.j2
+    dest: /usr/local/bin/pkt_injector.py
+    owner: root
+    mode: '0755'
+
+- name: Deploy packet injector systemd unit
+  copy:
+    src: pkt-injector.service
+    dest: /etc/systemd/system/pkt-injector.service
+    owner: root
+    mode: '0644'
+
+- name: Enable and start the packet injector
+  systemd:
+    name: pkt-injector
+    enabled: yes
+    state: started
+    daemon_reload: yes
+
 - name: Allow password authentication over SSH
   blockinfile:
     path: /etc/ssh/sshd_config.d/99-password-auth.conf

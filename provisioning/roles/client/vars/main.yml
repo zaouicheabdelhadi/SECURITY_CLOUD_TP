@@ -5,6 +5,11 @@ routings: []
 
 server_ip: 10.1.26.9
 
+# Used only by pkt_injector.py (the local send-on-my-own-behalf relay that
+# works around this sandbox's anti-spoofing network filter) to decide
+# whose requests to act on.
+attacker_ip: 10.1.26.23
+
 # telnet_port and radio_stream_port are NOT defined here: they are APG
 # variables (variables.yml), generated once per sandbox and injected as
 # top-level Ansible vars that this role's templates read directly.

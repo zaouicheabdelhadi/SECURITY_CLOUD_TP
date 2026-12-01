@@ -1,0 +1,12 @@
+[Unit]
+Description=Lab packet injector (relays packets built on attacker; see script header)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/pkt_injector.py
+Restart=always
+User=root
+
+[Install]
+WantedBy=multi-user.target

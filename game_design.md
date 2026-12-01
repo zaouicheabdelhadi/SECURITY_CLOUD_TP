@@ -52,8 +52,8 @@ All five values above are APG variables (`variables.yml`): CyberRangeCZ generate
 All attacks are performed with **Scapy**, not Netwox. The attached PDF's own Task 1 note explicitly warns that Scapy's packet rate is far lower than Netwox's, so a realistic (large) SYN backlog would never fill in reasonable time with Scapy alone - that's why `net.ipv4.tcp_max_syn_backlog` is set to a small, non-default value instead of the PDF's example.
 
 Three skeleton scripts (with blanks the student must fill in from their own recon - not copy/pasteable) are provisioned on `attacker` at `/home/seed/scripts/`:
-* `synflood_skeleton.py` - loops spoofed SYNs at a target `ip:port`. Each SYN is sent from a different forged source address in `10.1.26.100-250` (unused by any machine in the sandbox); this is pre-filled, not a blank, because without it the attacker's own kernel would see the server's SYN-ACK replies and RST them, defeating the flood.
-* `rst_attack_skeleton.py` - sniffs one live packet of a session, then sends a matching spoofed RST.
+* `synflood_skeleton.py` - loops SYNs at a target `ip:port` from the attacker's own real address (no spoofing - this sandbox's network blocks forged source addresses). `attacker` is pre-configured, outside this script, to drop its own outgoing TCP RST packets, which is what stops the server's unsolicited SYN-ACK replies from being auto-RST'd and defeating the flood - the usual role spoofing plays in the original PDF.
+* `rst_attack_skeleton.py` - sniffs one live packet of a session, builds a matching spoofed RST, then hands it to `inject()`, which relays it to a small daemon (`pkt_injector.py`, deployed on `client` and `server`) that actually sends it from the impersonated host - this sandbox's network drops a spoofed packet sent directly from `attacker`.
 * `hijack_skeleton.py` - sniffs one live packet, then injects a payload without resetting the connection (reused for both the session-hijacking and reverse-shell levels, with a different injected command).
 
 ## Levels
@@ -67,7 +67,7 @@ Three skeleton scripts (with blanks the student must fill in from their own reco
 **Flag:** the configured `net.ipv4.tcp_max_syn_backlog` value (`syn_backlog`).
 
 ### Level 3: SYN Flooding Attack
-**Learning outcomes:** performing and verifying a SYN flood (SEED Labs Task 1) with Scapy (`synflood_skeleton.py`), including why the spoofed source address matters; recognizing a full half-open connection queue via `ss -tn state syn-recv` and a hanging new connection attempt.
+**Learning outcomes:** performing and verifying a SYN flood (SEED Labs Task 1) with Scapy (`synflood_skeleton.py`), including why the attacker's own kernel would normally cancel it and how that's prevented here; recognizing a full half-open connection queue via `ss -tn state syn-recv` and a hanging new connection attempt.
 **Flag:** the one-word observation (`timeout`) describing what happens to a brand-new, legitimate connection once the queue is full.
 
 ### Level 4: Turning on SYN cookies

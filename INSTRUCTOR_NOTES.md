@@ -60,20 +60,103 @@ exactly the failure mode SEED Labs' own PDF (Task 1) warns about, and the
 reason the original SEED exercise insists on spoofing the source address
 in the first place.
 
-Fixed: the script now sends every SYN from a different forged source
-address in `10.1.26.100-250` - unused by any machine in this sandbox, so
-the SYN-ACK replies go nowhere and no RST ever comes back. This is
-pre-filled in the skeleton (not one of the two `@@@@` blanks), since the
-level text only ever asked students to fill in `DST_IP`/`DST_PORT`; the
-level's hint and the script's own comments now explain why the spoofing
-is there, so a student reading the file understands the mechanism instead
-of finding an unexplained line.
+First fix (superseded by section 4 below): the script was changed to send
+every SYN from a different forged source address in `10.1.26.100-250`,
+unused by any machine in the sandbox. That assumed the underlying network
+lets a VM send packets with an arbitrary source address. On an OpenStack/
+Neutron deployment with port security enabled (the default), it does not
+- see section 4 for the real fix that replaced this.
 
 The two other skeleton scripts (`rst_attack_skeleton.py`,
-`hijack_skeleton.py`) were already spoofing correctly - they set the
+`hijack_skeleton.py`) spoof correctly in the sense that they set the
 forged packet's source to the real address of the *other* party (server or
-client), never the attacker's own address, so they do not have this
-problem.
+client), never the attacker's own address - but sending even that from
+`attacker` directly hits the same network-level block. See section 4.
+
+## 4. This sandbox's virtual network blocks IP spoofing entirely - no
+OpenStack/Neutron access needed to work around it
+
+If your cloud backend is OpenStack with Neutron's default port security
+(anti-spoofing) enabled, every VM's virtual network port silently drops
+any packet whose source IP doesn't match that port's own assigned
+address - both a VM sending a forged source (egress) and a VM receiving
+frames not addressed to it (ingress) are filtered independently at the
+hypervisor/OVS level. This is enforced below anything a guest OS can see
+or change, and there is no `topology.yml` field for it (checked against
+the official CyberRangeCZ docs) - it has to be dealt with either by
+changing the Neutron port directly (`openstack port set
+--allowed-address-pairs` or `--disable-port-security`, which needs
+OpenStack API/CLI access you may not have, and which would need
+reapplying every time the sandbox pool recreates its ports) or, as done
+here, by never actually spoofing a packet from the wire in the first
+place. Everything below is plain Ansible/Python - no OpenStack access of
+any kind is required to deploy this repository as-is.
+
+* **SYN flood** (`synflood_skeleton.py`): no spoofing at all any more.
+  `attacker`'s provisioning (`roles/attacker/tasks/main.yml`) installs an
+  `iptables` rule dropping its own outgoing TCP RST packets, persisted via
+  a tiny systemd oneshot service (`drop-outgoing-rst.service`) that
+  reapplies it on every boot. The SYNs go out from `attacker`'s own real
+  address (not spoofed, so nothing filters them); the server's resulting
+  SYN-ACKs come back to `attacker`, and the kernel's automatic RST reply -
+  which would otherwise cancel each half-open connection as fast as it's
+  created - is dropped before it ever reaches the wire. Net effect is
+  identical to the PDF's spoofing technique, with no spoofed packet
+  involved anywhere.
+
+* **TCP RST attack and session hijacking** (`rst_attack_skeleton.py`,
+  `hijack_skeleton.py`): these genuinely need to forge a packet whose
+  source is the real address of `client` or `server` (impersonating
+  whichever one the attack targets) - there's no way to avoid that and
+  still perform the attack. Since that source address is always one of
+  the two hosts that already own it legitimately, the fix is to actually
+  send the packet from there: `roles/client/` and `roles/server/` now
+  both deploy `pkt_injector.py` (a tiny UDP-triggered raw-socket relay,
+  run as `pkt-injector.service`) that accepts a fully-built raw packet
+  from `attacker` over an ordinary (unspoofed) UDP control channel and
+  re-sends it from its own machine, where that source address is real.
+  The skeleton scripts' new `inject()` helper does this automatically,
+  picking the right host straight from the packet's own forged source
+  field - the student still sniffs the live connection and builds the
+  entire packet (seq/ack/ports/flags/payload) themselves; only the very
+  last `send()` call is relayed instead of being local. `pkt_injector.py`
+  only acts on datagrams whose sender matches `attacker`'s real IP
+  (`attacker_ip`, hardcoded like the rest of this topology's addresses),
+  so it isn't an open relay - though, like the `seedlab` diagnostic
+  account's `sudo` access for level 9, a student logged directly into
+  `client`/`server` could in principle craft their own UDP datagram to
+  this port and skip the actual attack; this is accepted for the same
+  reason as that earlier limitation.
+
+Still worth testing before assigning: confirm `pkt-injector.service` is
+running on both `client` and `server` after provisioning (`systemctl
+status pkt-injector`), and that a RST/hijack packet from `attacker`
+actually arrives at its target (`tcpdump` on the victim host during the
+attack) - a typo'd `attacker_ip` in either role's `vars/main.yml`, or a
+firewall blocking UDP/7879 between `attacker` and `client`/`server`, would
+silently make `inject()` a no-op.
+
+## 3. tcpdump / Scapy sniffing captured nothing
+
+`rst_attack_skeleton.py` and `hijack_skeleton.py` both hardcoded
+`IFACE = "eth0"` for their `sniff()` call, and the level 6 text and the
+Scapy cheat-sheet told students to run `tcpdump -i eth0 ...`. The `seed`
+base image does not necessarily name its network interface `eth0` -
+predictable network interface naming commonly gives something like
+`ens4` instead, as seen on this same image in the sniffing/spoofing lab
+(`lab-iface` there reports `ens4`). Sniffing or `tcpdump`-ing on a
+nonexistent `eth0` interface returns nothing, with no useful error, so
+it looks like the attack "isn't being seen" rather than the real cause
+(wrong interface name).
+
+Fixed:
+* Both skeleton scripts no longer pass `iface=` to `sniff()` at all. This
+  machine has exactly one real interface, so Scapy's own default (picked
+  from the routing table) finds it regardless of its name - this is more
+  robust than hardcoding any specific name.
+* The cheat-sheet and level 6's `tcpdump` instructions now say to find
+  the real interface name first with `ip -brief link` (ignoring `lo`)
+  and use that instead of assuming `eth0`.
 
 ## Still worth testing before assigning
 

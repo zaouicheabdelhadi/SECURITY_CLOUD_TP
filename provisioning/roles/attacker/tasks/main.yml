@@ -17,6 +17,54 @@
       - telnet
     update_cache: yes
 
+# ---------------------------------------------------------------------
+# Anti-spoofing workaround (no OpenStack/Neutron access needed)
+#
+# This sandbox's virtual network drops any outgoing packet whose source
+# IP doesn't match the sending machine's own real address - this is a
+# platform-level filter, not something any file in this scenario
+# controls, and it defeats the SYN flood exactly like the PDF warns about
+# (unsolicited SYN-ACKs come back to our own real address and our own
+# kernel auto-RSTs them). We can't spoof our way around that filter, but
+# we don't need to: dropping our own outgoing RSTs produces the same
+# result without ever forging a source address.
+# ---------------------------------------------------------------------
+- name: Check whether the outgoing-RST-drop rule is already present
+  command: iptables -C OUTPUT -p tcp --tcp-flags RST RST -j DROP
+  register: _rst_rule_check
+  failed_when: false
+  changed_when: false
+
+- name: Drop our own outgoing TCP RST packets (SYN-flood support, see comment above)
+  command: iptables -A OUTPUT -p tcp --tcp-flags RST RST -j DROP
+  when: _rst_rule_check.rc != 0
+
+- name: Re-apply the RST-drop rule on every boot (iptables rules aren't persisted by default)
+  copy:
+    dest: /etc/systemd/system/drop-outgoing-rst.service
+    owner: root
+    mode: '0644'
+    content: |
+      [Unit]
+      Description=Drop outgoing TCP RST packets (SYN-flood lab support, no IP spoofing needed)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/sbin/iptables -C OUTPUT -p tcp --tcp-flags RST RST -j DROP || /sbin/iptables -A OUTPUT -p tcp --tcp-flags RST RST -j DROP
+      RemainAfterExit=yes
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Enable the boot-time RST-drop service
+  systemd:
+    name: drop-outgoing-rst
+    enabled: yes
+    state: started
+    daemon_reload: yes
+
 - name: Create scripts directory for Scapy skeletons
   file:
     path: /home/seed/scripts
@@ -50,17 +98,25 @@
       Run a script:              sudo python3 /home/seed/scripts/<name>.py
 
       Sniff live traffic (stop with count or Ctrl+C):
-        sniff(iface="eth0", filter="tcp and host <ip>", count=20)
+        sniff(filter="tcp and host <ip>", count=20)
+      (no iface= needed - Scapy picks your one real interface by itself.
+       If you ever want its name, e.g. for tcpdump: ip -brief link)
 
       Read one captured packet's seq/ack/source port:
-        pkt = sniff(iface="eth0", filter="tcp and port <port>", count=1)[0]
+        pkt = sniff(filter="tcp and port <port>", count=1)[0]
         pkt[TCP].seq, pkt[TCP].ack, pkt[TCP].sport
 
-      Build and send a single spoofed TCP packet:
+      Build a single spoofed TCP packet:
         ip  = IP(src="...", dst="...")
         tcp = TCP(sport=..., dport=..., flags="...", seq=..., ack=...)
         pkt = ip/tcp            # add "/data" for session hijacking payloads
-        send(pkt, verbose=0)
+
+      This sandbox's network drops any packet whose source isn't this
+      machine's own real address, so a spoofed packet (src = someone
+      else's IP) can't be send()'d from here directly - use inject(pkt)
+      instead (already defined in rst_attack_skeleton.py/hijack_skeleton.py).
+      A plain packet using YOUR OWN real address (like the SYN flood
+      below) is not spoofed, so send() is fine for that.
 
       Flood many SYNs in a loop (needed since one packet does nothing):
         for i in range(2000):

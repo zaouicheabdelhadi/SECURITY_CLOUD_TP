@@ -15,6 +15,33 @@
       - netcat-openbsd
     update_cache: yes
 
+# --- Local packet injector (anti-spoofing workaround) ------------------
+# See the script's own header for why this exists: this sandbox's network
+# drops any packet whose source doesn't match the sending machine's own
+# real IP, so the RST attack and session-hijacking tasks (which forge
+# packets claiming to be from THIS machine) can only actually be sent from
+# here - not from attacker directly, even though attacker builds them.
+- name: Deploy local packet injector
+  template:
+    src: pkt_injector.py.j2
+    dest: /usr/local/bin/pkt_injector.py
+    owner: root
+    mode: '0755'
+
+- name: Deploy packet injector systemd unit
+  copy:
+    src: pkt-injector.service
+    dest: /etc/systemd/system/pkt-injector.service
+    owner: root
+    mode: '0644'
+
+- name: Enable and start the packet injector
+  systemd:
+    name: pkt-injector
+    enabled: yes
+    state: started
+    daemon_reload: yes
+
 # --- Persistent telnet session (RST / hijacking target) ----------------
 - name: Deploy telnet session script
   copy:
